@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SunoSehat — Spoken After-Visit Guide</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">🔊</div>
+      <div>
+        <h1>SunoSehat</h1>
+        <p class="tagline">Spoken after-visit guide for patients who can't read their prescription</p>
+      </div>
+    </div>
+    <nav class="mode-switch" role="tablist">
+      <button id="tab-village" class="tab-btn active" role="tab" aria-selected="true">
+        🏡 Village Mode (Patient / Family)
+      </button>
+      <button id="tab-clinic" class="tab-btn" role="tab" aria-selected="false">
+        🏥 Clinic Mode (Doctor / Nurse)
+      </button>
+    </nav>
+  </header>
+
+  <div class="status-bar" id="status-bar">
+    <span>✅ Zero-Key Local Mode Active (No API keys needed)</span>
+    <span id="key-badge" class="badge-muted">Cloud WhatsApp / LLM keys: not set (offline grounded mode)</span>
+  </div>
+
+  <main class="container">
+    <!-- ================= VILLAGE MODE ================= -->
+    <section id="view-village" class="view-section">
+      <div class="toolbar-card">
+        <div class="toolbar-group">
+          <label for="visit-selector"><strong>Select Patient Visit:</strong></label>
+          <select id="visit-selector"></select>
+        </div>
+        <div class="toolbar-group">
+          <label for="village-lang"><strong>Family Language:</strong></label>
+          <select id="village-lang">
+            {% for code, info in languages.items() %}
+            <option value="{{ code }}">{{ info.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="toolbar-group">
+          <label for="speech-rate"><strong>Voice Speed:</strong></label>
+          <select id="speech-rate">
+            <option value="0.78">Slow (Elderly Friendly)</option>
+            <option value="0.95" selected>Normal</option>
+            <option value="1.15">Fast</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Hero Voice Card -->
+      <div class="hero-voice-card" id="village-hero">
+        <div class="hero-header">
+          <div>
+            <span class="verified-pill" id="v-verified">✔ Clinician Confirmed</span>
+            <h2 id="v-patient-name">Loading visit...</h2>
+            <p class="meta-line" id="v-meta"></p>
+          </div>
+          <div class="replay-box">
+            <span class="replay-num" id="v-replay-count">0</span>
+            <span class="replay-label">Village Replays</span>
+          </div>
+        </div>
+
+        <div class="voice-controls">
+          <button id="btn-play-guide" class="btn-primary-xl">
+            ▶ Suniye — Play Voice Guide
+          </button>
+          <button id="btn-stop-guide" class="btn-secondary-lg">
+            ⏹ Stop
+          </button>
+          <button id="btn-share-link" class="btn-outline">
+            🔗 Copy Village Link
+          </button>
+          <button id="btn-whatsapp" class="btn-whatsapp">
+            💬 Share on WhatsApp
+          </button>
+          <button id="btn-whatsapp-api" class="btn-outline" title="Tests optional cloud API key behavior">
+            ☁️ Auto-Send (API)
+          </button>
+        </div>
+
+        <div id="share-toast" class="toast hidden"></div>
+
+        <!-- Spoken Sections -->
+        <div class="guide-sections" id="v-guide-sections"></div>
+      </div>
+
+      <div class="two-col">
+        <!-- Ask Your Prescription (Voice + Text Q&A) -->
+        <div class="card qa-card">
+          <h3>🎙️ Ask About Your Prescription</h3>
+          <p class="hint">
+            Ask in Hindi, Bhojpuri, Bengali, Odia, or English. SunoSehat <strong>only repeats what your doctor confirmed</strong> — it never invents medical advice.
+          </p>
+
+          <div class="quick-chips">
+            <button class="chip" data-q="Dawai kab leni hai?">💊 Dawai kab leni hai?</button>
+            <button class="chip" data-q="Kya main roti aur chawal kha sakta hoon?">🍚 Roti / chawal kha sakte hain?</button>
+            <button class="chip" data-q="Khatre ke lakshan kya hain?">🚨 Khatre ke lakshan?</button>
+            <button class="chip" data-q="Agli mulaqat kab hai?">📅 Agli mulaqat kab hai?</button>
+            <button class="chip" data-q="Tabiyat theek ho gayi, kya dawai band kar doon?">⛔ Dawai band kar doon?</button>
+            <button class="chip chip-guard" data-q="Kya main sar dard ke liye paracetamol le sakta hoon?">🛡️ Test Guardrail (Unprescribed)</button>
+          </div>
+
+          <div class="qa-input-row">
+            <button id="btn-mic-qa" class="btn-mic" title="Speak your question">🎙️ Speak</button>
+            <input id="qa-input" type="text" placeholder="Type or speak your question (e.g. Dawai kab leni hai?)" />
+            <button id="btn-ask-qa" class="btn-primary">Ask</button>
+          </div>
+
+          <div id="qa-answer-box" class="qa-answer hidden">
+            <div class="qa-answer-header">
+              <span id="qa-badge" class="badge-grounded">✔ From Doctor's Confirmed Record</span>
+              <button id="btn-speak-answer" class="btn-tiny">🔊 Listen Again</button>
+            </div>
+            <p id="qa-answer-text"></p>
+            <small id="qa-source-meta"></small>
+          </div>
+
+          <div class="qa-history">
+            <h4>Recent Questions</h4>
+            <ul id="qa-history-list"></ul>
+          </div>
+        </div>
+
+        <!-- Today's Dose Tracker -->
+        <div class="card dose-card">
+          <h3>💊 Today's Medicine Checklist</h3>
+          <p class="hint">Tap a box when the patient takes the dose. Helps family attendants avoid missed or doubled doses.</p>
+          <div id="dose-list" class="dose-list"></div>
+
+          <div class="info-box warning-box">
+            <h4>🚨 Warning Signs (Go to Hospital)</h4>
+            <p id="v-warnings"></p>
+          </div>
+
+          <div class="info-box followup-box">
+            <h4>📅 Next Clinic Visit</h4>
+            <p id="v-followup-date"></p>
+            <small id="v-extra-notes"></small>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CLINIC MODE ================= -->
+    <section id="view-clinic" class="view-section hidden">
+      <div class="clinic-grid">
+        <div class="card">
+          <h2>🏥 New After-Visit Guide (10-Second Clinician Workflow)</h2>
+          <p class="hint">
+            Record closing instructions with patient consent, auto-extract the summary, review in 10 seconds, and tap <strong>Confirm &amp; Publish Voice Guide</strong>.
+          </p>
+
+          <div class="preset-row">
+            <span><strong>Quick Demo Presets:</strong></span>
+            <button type="button" class="btn-outline" id="preset-tb">TB (DOTS) Example</button>
+            <button type="button" class="btn-outline" id="preset-diabetes">Diabetes Example</button>
+            <button type="button" class="btn-outline" id="preset-bp">Hypertension Example</button>
+          </div>
+
+          <form id="clinic-form">
+            <div class="consent-banner">
+              <label class="checkbox-label">
+                <input type="checkbox" id="c-consent" checked />
+                <span><strong>Patient / Attendant Consent Confirmed:</strong> Permission obtained to record closing instructions and share voice guide with family.</span>
+              </label>
+            </div>
+
+            <div class="form-row">
+              <div class="form-field">
+                <label for="c-patient">Patient Name *</label>
+                <input id="c-patient" type="text" required placeholder="e.g. Mohan Lal" />
+              </div>
+              <div class="form-field">
+                <label for="c-attendant">Attendant Name</label>
+                <input id="c-attendant" type="text" placeholder="e.g. Raju (Son)" />
+              </div>
+              <div class="form-field">
+                <label for="c-village">Home Village / District</label>
+                <input id="c-village" type="text" placeholder="e.g. Ballia, UP" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-field">
+                <label for="c-dept">Department</label>
+                <select id="c-dept">
+                  <option>TB &amp; Pulmonology (DOTS)</option>
+                  <option>Diabetes &amp; Endocrinology</option>
+                  <option>Oncology (Chemotherapy Follow-up)</option>
+                  <option>Cardiology / Hypertension</option>
+                  <option>General Medicine</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="c-doctor">Doctor / Nurse Name</label>
+                <input id="c-doctor" type="text" value="Dr. Priya Sharma" />
+              </div>
+              <div class="form-field">
+                <label for="c-lang">Family Voice Language</label>
+                <select id="c-lang">
+                  {% for code, info in languages.items() %}
+                  <option value="{{ code }}">{{ info.label }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="c-transcript">Doctor's Spoken Closing Instructions</label>
+              <div class="dictation-bar">
+  <select id="c-dictate-lang" title="Doctor's speaking language">
+    <option value="hi-IN" selected>🎙️ Hindi / Hinglish</option>
+    <option value="en-IN">🎙️ English (India)</option>
+  </select>
+  <button type="button" id="btn-mic-clinic" class="btn-mic">🎙️ Start Speak-Typing</button>
+  <button type="button" id="btn-parse-transcript" class="btn-secondary">⚡ Auto-Fill Summary</button>
+  <span id="clinic-mic-status" class="mic-status"></span>
+</div>
+              <textarea id="c-transcript" rows="3" placeholder="Speak or type closing instructions (Hindi / Hinglish / English)..."></textarea>
+            </div>
+
+            <div class="meds-editor">
+              <div class="meds-header">
+                <label><strong>Medicines &amp; Timings</strong></label>
+                <button type="button" id="btn-add-med" class="btn-tiny">+ Add Medicine</button>
+              </div>
+              <div id="meds-container"></div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-field">
+                <label for="c-allowed">Food Allowed</label>
+                <textarea id="c-allowed" rows="2" placeholder="Normal home food: roti, dal, vegetables..."></textarea>
+              </div>
+              <div class="form-field">
+                <label for="c-avoid">What to Avoid</label>
+                <textarea id="c-avoid" rows="2" placeholder="Alcohol, tobacco, skipping doses..."></textarea>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-field">
+                <label for="c-warnings">Warning Signs (When to Rush to Hospital)</label>
+                <textarea id="c-warnings" rows="2" placeholder="Yellow eyes, continuous vomiting, dizziness..."></textarea>
+              </div>
+              <div class="form-field">
+                <label for="c-next-date">Next Visit Date</label>
+                <input id="c-next-date" type="date" />
+                <label for="c-extra" style="margin-top:8px;">Extra Doctor Note</label>
+                <input id="c-extra" type="text" placeholder="e.g. Come fasting for blood test." />
+              </div>
+            </div>
+
+            <div class="confirm-bar">
+              <button type="submit" class="btn-confirm-xl">
+                ✅ One-Tap Confirm &amp; Publish Voice Guide
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    SunoSehat Prototype · Built for rural patients &amp; attendants · Grounded strictly in clinician-confirmed instructions
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

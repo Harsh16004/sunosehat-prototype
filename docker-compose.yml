@@ -1,0 +1,16 @@
+services:
+  sunosehat:
+    build: .
+    container_name: sunosehat-app
+    ports:
+      - "3000:3000"
+    volumes:
+      - sunosehat_data:/app/data
+    environment:
+      - PORT=3000
+      - FLASK_ENV=production
+      - DB_PATH=/app/data/sunosehat.db
+    restart: unless-stopped
+
+volumes:
+  sunosehat_data:
